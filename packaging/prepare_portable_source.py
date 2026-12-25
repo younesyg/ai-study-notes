@@ -23,11 +23,7 @@ def main(root: Path) -> None:
     html = root / "web-ui" / "index.html"
     launcher = root / "packaging" / "START-AI-Study-Notes.bat"
 
-    # Serve the UI from the local bridge, so the browser uses same-origin requests.
-    replace_once(
-        backend,
-        "    def do_GET(self):\n",
-        """    def do_GET(self):
+    replace_once(backend, "    def do_GET(self):\n", """    def do_GET(self):
         if self.path in ("/", "/index.html", "/app.js", "/styles.css"):
             relative = "index.html" if self.path == "/" else self.path.lstrip("/")
             target = app_root() / "web-ui" / relative
@@ -44,44 +40,50 @@ def main(root: Path) -> None:
             self.end_headers()
             self.wfile.write(payload)
             return
-""",
-    )
+""")
 
-    # Reject browser requests from other origins (CSRF protection for localhost APIs).
-    replace_once(
-        backend,
-        "    def do_POST(self):\n",
-        """    def do_POST(self):
+    replace_once(backend, "    def do_POST(self):\n", """    def do_POST(self):
         origin = self.headers.get("Origin")
         if origin and origin not in ("http://127.0.0.1:8765", "http://localhost:8765"):
             return self.sendj(403, {"ok": False, "error": "درخواست از مبدأ غیرمجاز رد شد."})
-""",
-    )
+""")
 
-    # The UI is now same-origin; do not grant every website CORS access to the local API.
-    replace_all(
-        backend,
-        " self.send_header('Access-Control-Allow-Origin','*'); self.send_header('Access-Control-Allow-Headers','Content-Type'); self.send_header('Access-Control-Allow-Methods','GET,POST,OPTIONS');",
-        "",
-    )
+    old_rtl = """    def rtl(p):
+        p.alignment=WD_ALIGN_PARAGRAPH.RIGHT
+        p.paragraph_format.widow_control=True
+        pPr=p._p.get_or_add_pPr(); b=OxmlElement('w:bidi'); b.set(qn('w:val'),'1'); pPr.append(b)
+        for r in p.runs:
+            rp=r._r.get_or_add_rPr(); el=OxmlElement('w:rtl'); el.set(qn('w:val'),'1'); rp.append(el); r.font.name='Arial'; r._element.get_or_add_rPr().rFonts.set(qn('w:eastAsia'),'Arial')
+"""
+    new_rtl = """    def rtl(p):
+        p.alignment=WD_ALIGN_PARAGRAPH.RIGHT
+        p.paragraph_format.widow_control=True
+        pPr=p._p.get_or_add_pPr(); b=OxmlElement('w:bidi'); b.set(qn('w:val'),'1'); pPr.append(b)
+        for original_run in list(p.runs):
+            value=original_run.text
+            if not value:
+                continue
+            original_run.text=''
+            segments=re.findall(r'[\\u0590-\\u08FF\\uFB1D-\\uFEFC]+|[^\\u0590-\\u08FF\\uFB1D-\\uFEFC]+',value)
+            for segment in segments:
+                run=p.add_run(segment)
+                run.font.name='Arial'
+                rp=run._r.get_or_add_rPr()
+                fonts=rp.rFonts
+                fonts.set(qn('w:ascii'),'Arial'); fonts.set(qn('w:hAnsi'),'Arial'); fonts.set(qn('w:eastAsia'),'Arial'); fonts.set(qn('w:cs'),'Arial')
+                is_rtl=bool(re.search(r'[\\u0590-\\u08FF\\uFB1D-\\uFEFC]',segment))
+                direction=OxmlElement('w:rtl'); direction.set(qn('w:val'),'1' if is_rtl else '0'); rp.append(direction)
+                language=OxmlElement('w:lang'); language.set(qn('w:val'),'fa-IR' if is_rtl else 'en-US'); rp.append(language)
+"""
+    replace_once(backend, old_rtl, new_rtl)
 
+    replace_all(backend, " self.send_header('Access-Control-Allow-Origin','*'); self.send_header('Access-Control-Allow-Headers','Content-Type'); self.send_header('Access-Control-Allow-Methods','GET,POST,OPTIONS');", "")
     replace_all(app, "http://127.0.0.1:8765", "")
     replace_once(launcher, 'start "" "%~dp0web-ui\\index.html"', 'start "" "http://127.0.0.1:8765/"')
-
-    # The parser explicitly supports PPTX and PDF, not the legacy binary PPT format.
     replace_all(html, "فرمت‌های مجاز: PPTX، PPT، PDF", "فرمت‌های مجاز: PPTX، PDF")
-    replace_all(
-        html,
-        'accept=".pptx,.ppt,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"',
-        'accept=".pptx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"',
-    )
-    replace_all(
-        html,
-        "در این پیش‌نمایش، کلید ذخیره یا ارسال نمی‌شود. اتصال امن در موتور نهایی پیاده‌سازی خواهد شد.",
-        "کلید فقط برای همان درخواست از طریق پل محلی استفاده می‌شود و در فایل پروژه ذخیره نمی‌شود.",
-    )
-
-    print("Portable source prepared: same-origin local UI, localhost origin check, truthful PPT/PDF input label.")
+    replace_all(html, 'accept=".pptx,.ppt,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"', 'accept=".pptx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"')
+    replace_all(html, "در این پیش‌نمایش، کلید ذخیره یا ارسال نمی‌شود. اتصال امن در موتور نهایی پیاده‌سازی خواهد شد.", "کلید فقط برای همان درخواست از طریق پل محلی استفاده می‌شود و در فایل پروژه ذخیره نمی‌شود.")
+    print("Portable source prepared: same-origin local UI, localhost origin check, mixed-script DOCX bidi, truthful PPTX/PDF input label.")
 
 
 if __name__ == "__main__":
