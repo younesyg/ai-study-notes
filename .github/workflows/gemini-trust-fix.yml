@@ -70,10 +70,10 @@ jobs:
         run: |
           Push-Location $env:PROJECT_DIR
           try {
-            & "$env:PROJECT_DIR/.build-venv/Scripts/pyinstaller.exe" --noconfirm --clean --onedir --name AIStudyNotesBridge --collect-all docx --collect-all pptx --collect-all fitz web-ui/local_backend.py
+            & "$env:PROJECT_DIR/.build-venv/Scripts/pyinstaller.exe" --noconfirm --clean --onefile --name AIStudyNotesBridge --collect-all docx --collect-all pptx --collect-all fitz web-ui/local_backend.py
             if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
           } finally { Pop-Location }
-          if (!(Test-Path "$env:PROJECT_DIR/dist/AIStudyNotesBridge/AIStudyNotesBridge.exe")) { throw "Replacement executable missing." }
+          if (!(Test-Path "$env:PROJECT_DIR/dist/AIStudyNotesBridge.exe")) { throw "Replacement executable missing." }
       - name: Package small replacement folder
         shell: pwsh
         run: |
