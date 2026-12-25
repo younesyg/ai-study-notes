@@ -35,6 +35,10 @@ jobs:
           if (!$project) { throw "pyproject.toml was not found inside the source archive." }
           "PROJECT_DIR=$($project.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Apply portable runtime hardening
+        shell: pwsh
+        run: python "${{ github.workspace }}/packaging/prepare_portable_source.py" "$env:PROJECT_DIR"
+
       - name: Build standalone Windows package
         shell: cmd
         run: packaging\build-portable-windows.bat
