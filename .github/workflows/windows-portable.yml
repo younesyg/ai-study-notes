@@ -1,0 +1,70 @@
+name: Windows portable build
+
+on:
+  push:
+    paths:
+      - "AI-Study-Notes-1.0.0-Source.zip"
+      - ".github/workflows/windows-portable.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-portable:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 (build machine only)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Extract project source
+        shell: pwsh
+        run: |
+          if (!(Test-Path "AI-Study-Notes-1.0.0-Source.zip")) {
+            throw "Source archive is missing from the repository root."
+          }
+          New-Item -ItemType Directory -Force -Path "_source" | Out-Null
+          Expand-Archive -LiteralPath "AI-Study-Notes-1.0.0-Source.zip" -DestinationPath "_source" -Force
+          $project = Get-ChildItem "_source" -Filter "pyproject.toml" -Recurse | Select-Object -First 1
+          if (!$project) { throw "pyproject.toml was not found inside the source archive." }
+          "PROJECT_DIR=$($project.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build standalone Windows package
+        shell: cmd
+        run: packaging\build-portable-windows.bat
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Verify package layout
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:PROJECT_DIR "dist/AIStudyNotesPortable"
+          $required = @(
+            "START-AI-Study-Notes.bat",
+            "AIStudyNotesBridge/AIStudyNotesBridge.exe",
+            "web-ui/index.html",
+            "web-ui/app.js",
+            "web-ui/styles.css",
+            "prompts/medical-study-notes.fa.md",
+            "runtime/node.exe",
+            "runtime/node_modules/@google/gemini-cli/package.json",
+            "runtime/node_modules/@qwen-code/qwen-code/package.json"
+          )
+          foreach ($item in $required) {
+            $path = Join-Path $out $item
+            if (!(Test-Path $path)) { throw "Portable package is missing: $item" }
+          }
+          Get-ChildItem $out -Force | Format-Table Name,Mode
+
+      - name: Upload Windows portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Study-Notes-Portable-Windows-x64
+          path: ${{ env.PROJECT_DIR }}\dist\AIStudyNotesPortable\
+          if-no-files-found: error
+          retention-days: 14
