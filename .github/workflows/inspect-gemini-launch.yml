@@ -1,0 +1,39 @@
+name: Inspect Gemini CLI launch path
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-gemini-launch.yml"
+      - "AI-Study-Notes-1.0.0-Source.zip"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and inspect Gemini launch code
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "_inspect" | Out-Null
+          Expand-Archive -LiteralPath "AI-Study-Notes-1.0.0-Source.zip" -DestinationPath "_inspect" -Force
+          $files = Get-ChildItem "_inspect" -Recurse -File | Where-Object { $_.Extension -in @(".py", ".bat", ".cmd", ".ps1") }
+          $hits = foreach ($file in $files) {
+            $lines = Get-Content -LiteralPath $file.FullName
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+              if ($lines[$i] -match "gemini|subprocess\.(run|Popen|call)|GEMINI_CLI_TRUST") {
+                $start = [Math]::Max(0, $i - 4)
+                $end = [Math]::Min($lines.Count - 1, $i + 7)
+                "===== $($file.FullName):$($i+1) ====="
+                for ($j = $start; $j -le $end; $j++) { "{0}: {1}" -f ($j+1), $lines[$j] }
+              }
+            }
+          }
+          $hits | Set-Content -LiteralPath "$env:RUNNER_TEMP\gemini-launch-inspection.txt" -Encoding utf8
+          Get-Content "$env:RUNNER_TEMP\gemini-launch-inspection.txt"
+          if (!$hits) { throw "No Gemini CLI launch references found." }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gemini-CLI-Launch-Inspection
+          path: ${{ runner.temp }}\gemini-launch-inspection.txt
+          retention-days: 3
