@@ -1,0 +1,90 @@
+name: Gemini CLI trust fix - small patch
+on:
+  push:
+    paths:
+      - ".github/workflows/gemini-trust-fix.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build-small-patch:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath "AI-Study-Notes-1.0.0-Source.zip" -DestinationPath "_source" -Force
+          $project = Get-ChildItem "_source" -Filter "pyproject.toml" -Recurse | Select-Object -First 1
+          if (!$project) { throw "Project source not found." }
+          "PROJECT_DIR=$($project.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Patch Gemini CLI child-process environment
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:PROJECT_DIR "web-ui/local_backend.py"
+          $source = Get-Content -LiteralPath $path -Raw -Encoding utf8
+          $anchor = "def resolve_account_cli(provider):"
+          $helper = @'
+          def account_cli_env(provider):
+              """Return a dedicated environment for official account CLIs."""
+              child_env = os.environ.copy()
+              if provider == 'gemini-account':
+                  # The CLI is launched non-interactively from a temporary workspace.
+                  # Mark that child process as trusted without changing global Windows settings.
+                  child_env['GEMINI_CLI_TRUST_WORKSPACE'] = 'true'
+              return child_env
+
+          '@
+          if ($source.Contains("def account_cli_env(provider):")) { throw "Patch already applied unexpectedly." }
+          if (!$source.Contains($anchor)) { throw "CLI resolver anchor not found." }
+          $source = $source.Replace($anchor, $helper + $anchor)
+          $oldLogin = "subprocess.Popen(cli_command, cwd=str(APP_DIR), creationflags=flags, start_new_session=(os.name!='nt'), shell=False)"
+          $newLogin = "subprocess.Popen(cli_command, cwd=str(APP_DIR), env=account_cli_env(provider), creationflags=flags, start_new_session=(os.name!='nt'), shell=False)"
+          if (!$source.Contains($oldLogin)) { throw "Login process launch anchor not found." }
+          $source = $source.Replace($oldLogin, $newLogin)
+          $oldRun = "proc = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding='utf-8',"
+          $newRun = "proc = subprocess.run(args, cwd=cwd, env=account_cli_env(provider), capture_output=True, text=True, encoding='utf-8',"
+          if (!$source.Contains($oldRun)) { throw "Generation process launch anchor not found." }
+          $source = $source.Replace($oldRun, $newRun)
+          Set-Content -LiteralPath $path -Value $source -Encoding utf8 -NoNewline
+          Select-String -Path $path -Pattern "account_cli_env|GEMINI_CLI_TRUST_WORKSPACE|subprocess.Popen\(cli_command|subprocess.run\(args"
+      - name: Install build dependencies
+        shell: pwsh
+        run: |
+          py -3.11 -m venv "$env:PROJECT_DIR/.build-venv"
+          & "$env:PROJECT_DIR/.build-venv/Scripts/python.exe" -m pip install --upgrade pip
+          & "$env:PROJECT_DIR/.build-venv/Scripts/python.exe" -m pip install -r "$env:PROJECT_DIR/packaging/requirements-windows.txt"
+      - name: Run syntax and regression checks
+        shell: pwsh
+        run: |
+          $python = "$env:PROJECT_DIR/.build-venv/Scripts/python.exe"
+          & $python -m py_compile "$env:PROJECT_DIR/web-ui/local_backend.py"
+          if ($LASTEXITCODE -ne 0) { throw "Backend syntax check failed." }
+          $env:PATCHED_BACKEND = "$env:PROJECT_DIR/web-ui/local_backend.py"
+          & $python -c "import os,pathlib; s=pathlib.Path(os.environ['PATCHED_BACKEND']).read_text(encoding='utf-8-sig'); assert 'child_env[\'GEMINI_CLI_TRUST_WORKSPACE\'] = \'true\'' in s; assert 'env=account_cli_env(provider)' in s; print('Gemini trust environment regression checks passed')"
+          if ($LASTEXITCODE -ne 0) { throw "Gemini trust regression check failed." }
+      - name: Build replacement bridge only
+        shell: pwsh
+        run: |
+          Push-Location $env:PROJECT_DIR
+          try {
+            & "$env:PROJECT_DIR/.build-venv/Scripts/pyinstaller.exe" --noconfirm --clean --onedir --name AIStudyNotesBridge --collect-all docx --collect-all pptx --collect-all fitz web-ui/local_backend.py
+            if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
+          } finally { Pop-Location }
+          if (!(Test-Path "$env:PROJECT_DIR/dist/AIStudyNotesBridge/AIStudyNotesBridge.exe")) { throw "Replacement executable missing." }
+      - name: Package small replacement folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\patch" | Out-Null
+          Copy-Item "$env:PROJECT_DIR/dist/AIStudyNotesBridge" "$env:RUNNER_TEMP\patch/AIStudyNotesBridge" -Recurse -Force
+          Compress-Archive -Path "$env:RUNNER_TEMP\patch/AIStudyNotesBridge" -DestinationPath "$env:RUNNER_TEMP\AI-Study-Notes-Gemini-Trust-Fix.zip" -CompressionLevel Optimal
+          Get-FileHash "$env:RUNNER_TEMP\AI-Study-Notes-Gemini-Trust-Fix.zip" -Algorithm SHA256 | Format-List
+          Get-Item "$env:RUNNER_TEMP\AI-Study-Notes-Gemini-Trust-Fix.zip" | Select-Object Name,Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AI-Study-Notes-Gemini-Trust-Fix
+          path: ${{ runner.temp }}\AI-Study-Notes-Gemini-Trust-Fix.zip
+          if-no-files-found: error
+          retention-days: 14
