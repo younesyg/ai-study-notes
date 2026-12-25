@@ -78,7 +78,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\patch" | Out-Null
-          Copy-Item "$env:PROJECT_DIR/dist/AIStudyNotesBridge" "$env:RUNNER_TEMP\patch/AIStudyNotesBridge" -Recurse -Force
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\patch/AIStudyNotesBridge" | Out-Null
+          Copy-Item "$env:PROJECT_DIR/dist/AIStudyNotesBridge.exe" "$env:RUNNER_TEMP\patch/AIStudyNotesBridge/AIStudyNotesBridge.exe" -Force
           Compress-Archive -Path "$env:RUNNER_TEMP\patch/AIStudyNotesBridge" -DestinationPath "$env:RUNNER_TEMP\AI-Study-Notes-Gemini-Trust-Fix.zip" -CompressionLevel Optimal
           Get-FileHash "$env:RUNNER_TEMP\AI-Study-Notes-Gemini-Trust-Fix.zip" -Algorithm SHA256 | Format-List
           Get-Item "$env:RUNNER_TEMP\AI-Study-Notes-Gemini-Trust-Fix.zip" | Select-Object Name,Length
