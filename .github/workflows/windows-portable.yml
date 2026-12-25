@@ -39,6 +39,10 @@ jobs:
         shell: pwsh
         run: python "${{ github.workspace }}/packaging/prepare_portable_source.py" "$env:PROJECT_DIR"
 
+      - name: Verify mixed-script DOCX bidi output
+        shell: pwsh
+        run: python "${{ github.workspace }}/packaging/smoke_test_portable_source.py" "$env:PROJECT_DIR"
+
       - name: Build standalone Windows package
         shell: cmd
         run: packaging\build-portable-windows.bat
