@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.venv/
+venv/
+.build-venv/
+
+# Build outputs
+build/
+dist/
+*.spec
+*.egg-info/
+wheels/
+
+# Local application data and secrets
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+*.log
+outputs/
+.cache/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
