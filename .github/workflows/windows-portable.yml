@@ -39,6 +39,9 @@ jobs:
         shell: pwsh
         run: python "${{ github.workspace }}/packaging/prepare_portable_source.py" "$env:PROJECT_DIR"
 
+      - name: Install DOCX smoke-test dependency
+        run: python -m pip install "python-docx>=1.1.0"
+
       - name: Verify mixed-script DOCX bidi output
         shell: pwsh
         run: python "${{ github.workspace }}/packaging/smoke_test_portable_source.py" "$env:PROJECT_DIR"
