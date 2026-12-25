@@ -1,0 +1,61 @@
+name: Provider update portable package
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'provider-update/**'
+      - '.github/workflows/provider-update-portable.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  patch-portable:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download last verified portable package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $artifactId = 17852088579
+          $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$artifactId/zip"
+          curl.exe -fL -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" $uri -o "$env:RUNNER_TEMP\portable.zip"
+          if ($LASTEXITCODE -ne 0) { throw "Artifact download failed." }
+          if ((Get-Item "$env:RUNNER_TEMP\portable.zip").Length -lt 100000000) { throw "Downloaded artifact is unexpectedly small." }
+      - name: Extract UI, apply provider patch, and update ZIP entries
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zipPath = "$env:RUNNER_TEMP\portable.zip"
+          $work = "$env:RUNNER_TEMP\ui"
+          New-Item -ItemType Directory -Force -Path "$work\web-ui" | Out-Null
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            foreach ($name in @("web-ui/app.js", "web-ui/index.html")) {
+              $entry = $archive.GetEntry($name)
+              if ($null -eq $entry) { throw "Missing archive entry: $name" }
+              $target = Join-Path $work ($name.Replace("/", "\"))
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+            }
+          } finally { $archive.Dispose() }
+          python provider-update/patch_ui.py $work
+          $archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Update)
+          try {
+            foreach ($name in @("web-ui/app.js", "web-ui/index.html")) {
+              $old = $archive.GetEntry($name)
+              if ($null -ne $old) { $old.Delete() }
+              $source = Join-Path $work ($name.Replace("/", "\"))
+              [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $source, $name, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            }
+          } finally { $archive.Dispose() }
+          Get-FileHash $zipPath -Algorithm SHA256 | Format-List
+      - name: Upload updated portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Study-Notes-Portable-Windows-x64-QwenCloud
+          path: ${{ runner.temp }}/portable.zip
+          if-no-files-found: error
+          retention-days: 14
