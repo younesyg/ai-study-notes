@@ -1,0 +1,28 @@
+name: Inspect portable backend build command
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-backend-build.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect build files
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath "AI-Study-Notes-1.0.0-Source.zip" -DestinationPath "_inspect" -Force
+          $root = Get-ChildItem "_inspect" -Directory | Select-Object -First 1
+          Get-ChildItem $root.FullName -Recurse -File | Where-Object { $_.Name -match "build.*(bat|ps1)|\.spec$|pyproject.toml" } | ForEach-Object {
+            "===== $($_.FullName) ====="
+            Get-Content $_.FullName
+          } | Set-Content "$env:RUNNER_TEMP\build-files.txt" -Encoding utf8
+          Get-Content "$env:RUNNER_TEMP\build-files.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Backend-Build-Recipe
+          path: ${{ runner.temp }}\build-files.txt
+          retention-days: 3
